@@ -38,6 +38,14 @@
 //#include "cpu_support.h"
 #include "arch.h"
 
+#if RNNOISE_FIXED_STACK
+/* The largest arguments which denoise.c gives to the functions below, for
+   their buffers of a fixed size */
+#define RNN_PITCH_MAX_LEN 960       /* len of rnn_pitch_search() */
+#define RNN_PITCH_MAX_SEARCH 588    /* max_pitch of rnn_pitch_search() */
+#define RNN_PITCH_MAX_PERIOD 768    /* maxperiod of rnn_remove_doubling() */
+#endif
+
 void rnn_pitch_downsample(celt_sig *x[], opus_val16 *x_lp,
       int len, int C);
 

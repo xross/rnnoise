@@ -101,6 +101,18 @@ int rnn_autocorr(
    int fastN=n-lag;
    int shift;
    const opus_val16 *xptr;
+#if RNNOISE_FIXED_STACK
+   /* There is no copy of x on the stack, so no window can be applied.
+      RNNoise does not use one. */
+#ifdef FIXED_POINT
+#error "RNNOISE_FIXED_STACK does not support FIXED_POINT"
+#endif
+   celt_assert(n>0);
+   celt_assert(overlap==0);
+   (void)window;
+   (void)overlap;
+   xptr = x;
+#else
    opus_val16 xx[n];
    celt_assert(n>0);
    celt_assert(overlap>=0);
@@ -117,6 +129,7 @@ int rnn_autocorr(
       }
       xptr = xx;
    }
+#endif
    shift=0;
 #ifdef FIXED_POINT
    {

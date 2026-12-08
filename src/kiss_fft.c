@@ -311,6 +311,48 @@ static void kf_bfly5(
 
 #ifdef CUSTOM_MODES
 
+#if RNNOISE_FIXED_STACK
+/* The table of the function below, without recursion. The value v is the
+   sum over the stages of j*m, for a digit j of each stage with length m
+   after it. It goes to the position which is the sum of j times the
+   product of the radices of the stages before. */
+static
+void compute_bitrev_table(
+         int Fout,
+         opus_int16 *f,
+         const size_t fstride,
+         int in_stride,
+         opus_int16 * factors,
+         const kiss_fft_state *st
+            )
+{
+   int v;
+   celt_assert(Fout==0 && fstride==1 && in_stride==1);
+   (void)Fout;
+   (void)fstride;
+   (void)in_stride;
+   for (v=0;v<st->nfft;v++)
+   {
+      int rem = v;
+      int pos = 0;
+      int stride = 1;
+      const opus_int16 *fac = factors;
+      for (;;)
+      {
+         const int p = fac[0]; /* the radix  */
+         const int m = fac[1]; /* stage's fft length/p */
+         const int j = rem/m;
+         rem -= j*m;
+         pos += j*stride;
+         stride *= p;
+         if (m==1)
+            break;
+         fac += 2;
+      }
+      f[pos] = v;
+   }
+}
+#else
 static
 void compute_bitrev_table(
          int Fout,
@@ -343,6 +385,7 @@ void compute_bitrev_table(
       }
    }
 }
+#endif /* RNNOISE_FIXED_STACK */
 
 /*  facbuf is populated by p1,m1,p2,m2, ...
     where

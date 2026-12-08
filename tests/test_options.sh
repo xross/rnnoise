@@ -62,6 +62,10 @@ build ref $B/ref ""
 build default . ""
 check ref default exact
 
+# Buffers of a fixed size and no recursion
+build fixed_stack . "" -DRNNOISE_FIXED_STACK=1 -Wvla -Werror=vla
+check default fixed_stack exact
+
 # Arithmetic in single precision: close to the base release, not identical
 build single . "" -DRNNOISE_SINGLE_PRECISION=1
 check default single 60 $BEFORE_SILENCE

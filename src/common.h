@@ -20,6 +20,12 @@
 #define RNNOISE_SINGLE_PRECISION 0
 #endif
 
+/** Use buffers of a fixed size in place of variable length arrays, and
+    no recursion, so that the stack needed can be found by analysis. */
+#ifndef RNNOISE_FIXED_STACK
+#define RNNOISE_FIXED_STACK 0
+#endif
+
 #if RNNOISE_SINGLE_PRECISION
 /* A floating constant of type float, where one of type double would make
    the expression around it double */

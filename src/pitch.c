@@ -294,9 +294,16 @@ void rnn_pitch_search(const opus_val16 *x_lp, opus_val16 *y,
    celt_assert(max_pitch>0);
    lag = len+max_pitch;
 
+#if RNNOISE_FIXED_STACK
+   opus_val16 x_lp4[RNN_PITCH_MAX_LEN>>2];
+   opus_val16 y_lp4[(RNN_PITCH_MAX_LEN+RNN_PITCH_MAX_SEARCH)>>2];
+   opus_val32 xcorr[RNN_PITCH_MAX_SEARCH>>1];
+   celt_assert(len<=RNN_PITCH_MAX_LEN && max_pitch<=RNN_PITCH_MAX_SEARCH);
+#else
    opus_val16 x_lp4[len>>2];
    opus_val16 y_lp4[lag>>2];
    opus_val32 xcorr[max_pitch>>1];
+#endif
 
    /* Downsample by 2 again */
    for (j=0;j<len>>2;j++)
@@ -440,7 +447,12 @@ opus_val16 rnn_remove_doubling(opus_val16 *x, int maxperiod, int minperiod,
       *T0_=maxperiod-1;
 
    T = T0 = *T0_;
+#if RNNOISE_FIXED_STACK
+   opus_val32 yy_lookup[(RNN_PITCH_MAX_PERIOD>>1)+1];
+   celt_assert(maxperiod<=(RNN_PITCH_MAX_PERIOD>>1));
+#else
    opus_val32 yy_lookup[maxperiod+1];
+#endif
    dual_inner_prod(x, x, x-T0, N, &xx, &xy);
    yy_lookup[0] = xx;
    yy=xx;
