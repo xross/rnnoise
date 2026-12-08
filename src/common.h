@@ -40,6 +40,18 @@
 #define RNNOISE_CONST_TABLES 0
 #endif
 
+/** Use no dynamic memory. The caller allocates the DenoiseState of
+    denoise.h and calls rnnoise_init(): there is no rnnoise_create() or
+    rnnoise_destroy(). Needs RNNOISE_CONST_TABLES. Do not build
+    rnn_reader.c, which allocates the models it reads. */
+#ifndef RNNOISE_STATIC_ALLOC
+#define RNNOISE_STATIC_ALLOC 0
+#endif
+
+#if RNNOISE_STATIC_ALLOC && !RNNOISE_CONST_TABLES
+#error "RNNOISE_STATIC_ALLOC needs RNNOISE_CONST_TABLES"
+#endif
+
 #if RNNOISE_SINGLE_PRECISION
 /* A floating constant of type float, where one of type double would make
    the expression around it double */

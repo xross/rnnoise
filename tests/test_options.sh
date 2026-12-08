@@ -90,6 +90,22 @@ else
     echo "differs (the maths library of this host rounds differently)"
 fi
 
+# No dynamic memory in the library
+build static_alloc . "$NEW" -DRNNOISE_STATIC_ALLOC=1 -DRNNOISE_CONST_TABLES=1
+check const_tables static_alloc exact
+# The objects of the library must not refer to the heap
+mkdir -p $B/obj_static
+for s in $SRCS $NEW; do
+    $CC $CFLAGS -Iinclude -Isrc -DRNNOISE_STATIC_ALLOC=1 -DRNNOISE_CONST_TABLES=1 -c src/$s -o $B/obj_static/$s.o
+done
+printf "%-34s    %-22s " "static_alloc" "use of the heap"
+if nm -u $B/obj_static/*.o | grep -E "(^|[[:space:]])_?(malloc|calloc|realloc|free)$"; then
+    echo "    FAILED: the library refers to the heap"
+    fail=1
+else
+    echo "none"
+fi
+
 # Arithmetic in single precision: close to the base release, not identical
 build single . "" -DRNNOISE_SINGLE_PRECISION=1
 check default single 60 $BEFORE_SILENCE

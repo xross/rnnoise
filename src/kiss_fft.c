@@ -309,7 +309,9 @@ static void kf_bfly5(
 #endif
 
 
-#ifdef CUSTOM_MODES
+#if defined(CUSTOM_MODES) && !RNNOISE_STATIC_ALLOC
+/* With RNNOISE_STATIC_ALLOC the state of the FFT is a constant table, and
+   the functions which allocate and free one are not built */
 
 #if RNNOISE_FIXED_STACK
 /* The table of the function below, without recursion. The value v is the
@@ -556,7 +558,7 @@ void rnn_fft_free(const kiss_fft_state *cfg, int arch)
    }
 }
 
-#endif /* CUSTOM_MODES */
+#endif /* CUSTOM_MODES && !RNNOISE_STATIC_ALLOC */
 
 void rnn_fft_impl(const kiss_fft_state *st,kiss_fft_cpx *fout)
 {

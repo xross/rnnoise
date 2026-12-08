@@ -358,11 +358,21 @@ int rnnoise_init(DenoiseState *st, RNNModel *model) {
     st->rnn.model = model;
   else
     st->rnn.model = &rnnoise_model_orig;
+#if RNNOISE_STATIC_ALLOC
+  /* The states of the GRUs are within st, and are now clear */
+  if (st->rnn.model->vad_gru_size > RNN_VAD_GRU_STATE_SIZE
+      || st->rnn.model->noise_gru_size > RNN_NOISE_GRU_STATE_SIZE
+      || st->rnn.model->denoise_gru_size > RNN_DENOISE_GRU_STATE_SIZE)
+    return -1;
+#else
   st->rnn.vad_gru_state = calloc(sizeof(float), st->rnn.model->vad_gru_size);
   st->rnn.noise_gru_state = calloc(sizeof(float), st->rnn.model->noise_gru_size);
   st->rnn.denoise_gru_state = calloc(sizeof(float), st->rnn.model->denoise_gru_size);
+#endif
   return 0;
 }
+
+#if !RNNOISE_STATIC_ALLOC
 
 DenoiseState *rnnoise_create(RNNModel *model) {
   DenoiseState *st;
@@ -377,6 +387,8 @@ void rnnoise_destroy(DenoiseState *st) {
   free(st->rnn.denoise_gru_state);
   free(st);
 }
+
+#endif /* !RNNOISE_STATIC_ALLOC */
 
 #if TRAINING
 int lowpass = FREQ_SIZE;
