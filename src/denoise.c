@@ -46,6 +46,10 @@
 #define TRAINING 0
 #endif
 
+#if TRAINING && RNNOISE_LOW_MEMORY
+#error "The training code does not build with RNNOISE_LOW_MEMORY"
+#endif
+
 
 /* The built-in model, used if no file is given as input */
 extern const struct RNNModel rnnoise_model_orig;
@@ -138,6 +142,54 @@ static void compute_band_corr(float *bandE, const kiss_fft_cpx *X, const kiss_ff
   }
 }
 
+#if RNNOISE_LOW_MEMORY
+
+/* The gains which interp_band_gain() gives, applied without an array of
+   them. A bin above the last band has no gain from interp_band_gain(),
+   which leaves what its caller put there: that is zero each time. */
+
+/* X scaled by the gains */
+static void band_gain_scale(kiss_fft_cpx *X, const float *bandE) {
+  int i;
+  for (i=0;i<NB_BANDS-1;i++)
+  {
+    int j;
+    int band_size;
+    band_size = (eband5ms[i+1]-eband5ms[i])<<FRAME_SIZE_SHIFT;
+    for (j=0;j<band_size;j++) {
+      float frac = BAND_FRAC(i, j, band_size);
+      float gain;
+      gain = (1-frac)*bandE[i] + frac*bandE[i+1];
+      X[(eband5ms[i]<<FRAME_SIZE_SHIFT) + j].r *= gain;
+      X[(eband5ms[i]<<FRAME_SIZE_SHIFT) + j].i *= gain;
+    }
+  }
+  for (i=eband5ms[NB_BANDS-1]<<FRAME_SIZE_SHIFT;i<FREQ_SIZE;i++) {
+    X[i].r *= 0;
+    X[i].i *= 0;
+  }
+}
+
+/* P with the gains, added to X */
+static void band_gain_add(kiss_fft_cpx *X, const kiss_fft_cpx *P, const float *bandE) {
+  int i;
+  for (i=0;i<NB_BANDS-1;i++)
+  {
+    int j;
+    int band_size;
+    band_size = (eband5ms[i+1]-eband5ms[i])<<FRAME_SIZE_SHIFT;
+    for (j=0;j<band_size;j++) {
+      float frac = BAND_FRAC(i, j, band_size);
+      float gain;
+      gain = (1-frac)*bandE[i] + frac*bandE[i+1];
+      X[(eband5ms[i]<<FRAME_SIZE_SHIFT) + j].r += gain*P[(eband5ms[i]<<FRAME_SIZE_SHIFT) + j].r;
+      X[(eband5ms[i]<<FRAME_SIZE_SHIFT) + j].i += gain*P[(eband5ms[i]<<FRAME_SIZE_SHIFT) + j].i;
+    }
+  }
+}
+
+#else
+
 static void interp_band_gain(float *g, const float *bandE) {
   int i;
   memset(g, 0, FREQ_SIZE);
@@ -152,6 +204,8 @@ static void interp_band_gain(float *g, const float *bandE) {
     }
   }
 }
+
+#endif /* RNNOISE_LOW_MEMORY */
 
 
 #if !RNNOISE_CONST_TABLES
@@ -256,6 +310,59 @@ static RNN_INLINE kiss_fft_cpx rifft_bin(kiss_fft_cpx a, kiss_fft_cpx b, kiss_tw
   return z;
 }
 
+#if RNNOISE_LOW_MEMORY
+
+/* The window applied to the WINDOW_SIZE samples at in and their transform,
+   as apply_window() and forward_transform() give, with out as the only
+   buffer */
+static void windowed_forward_transform(kiss_fft_cpx *out, const float *in) {
+  int k;
+  const int K = FRAME_SIZE;
+  const kiss_fft_state *kfft;
+  const kiss_twiddle_cpx *tw;
+  const opus_int16 *bitrev;
+  float scale;
+  kiss_fft_cpx z0;
+  check_init();
+  kfft = RNN_KFFT_HALF;
+  tw = kfft->twiddles;
+  bitrev = kfft->bitrev;
+  scale = kfft->scale;
+  /* Each pair of windowed samples goes to the place and has the scale
+     which rnn_fft_c() would give it */
+  for (k=0;k<K/2;k++) {
+    float re, im;
+    re = in[2*k]*RNN_HALF_WINDOW[2*k];
+    im = in[2*k+1]*RNN_HALF_WINDOW[2*k+1];
+    out[bitrev[k]].r = scale*re;
+    out[bitrev[k]].i = scale*im;
+  }
+  for (;k<K;k++) {
+    float re, im;
+    re = in[2*k]*RNN_HALF_WINDOW[WINDOW_SIZE-1-2*k];
+    im = in[2*k+1]*RNN_HALF_WINDOW[WINDOW_SIZE-2-2*k];
+    out[bitrev[k]].r = scale*re;
+    out[bitrev[k]].i = scale*im;
+  }
+  rnn_fft_impl(kfft, out);
+  /* Bins k and K-k of the spectrum are made from those two of the FFT, so
+     each pair is replaced in turn */
+  z0 = out[0];
+  out[0].r = .5f*(z0.r + z0.i);
+  out[0].i = 0;
+  out[K].r = .5f*(z0.r - z0.i);
+  out[K].i = 0;
+  for (k=1;k<K/2;k++) {
+    kiss_fft_cpx a = out[k];
+    kiss_fft_cpx b = out[K-k];
+    out[k] = rfft_bin(a, b, tw[k]);
+    out[K-k] = rfft_bin(b, a, tw[K-k]);
+  }
+  out[K/2] = rfft_bin(out[K/2], out[K/2], tw[K/2]);
+}
+
+#else
+
 static void forward_transform(kiss_fft_cpx *out, const float *in) {
   int k;
   const int K = FRAME_SIZE;
@@ -296,6 +403,8 @@ static void inverse_transform(float *out, const kiss_fft_cpx *in) {
   }
 }
 
+#endif /* RNNOISE_LOW_MEMORY */
+
 #else
 
 static void forward_transform(kiss_fft_cpx *out, const float *in) {
@@ -335,6 +444,7 @@ static void inverse_transform(float *out, const kiss_fft_cpx *in) {
 
 #endif /* RNNOISE_REAL_FFT */
 
+#if !RNNOISE_LOW_MEMORY
 static void apply_window(float *x) {
   int i;
   check_init();
@@ -343,6 +453,7 @@ static void apply_window(float *x) {
     x[WINDOW_SIZE - 1 - i] *= RNN_HALF_WINDOW[i];
   }
 }
+#endif
 
 int rnnoise_get_size() {
   return sizeof(DenoiseState);
@@ -395,6 +506,7 @@ int lowpass = FREQ_SIZE;
 int band_lp = NB_BANDS;
 #endif
 
+#if !RNNOISE_LOW_MEMORY
 static void frame_analysis(DenoiseState *st, kiss_fft_cpx *X, float *Ex, const float *in) {
   int i;
   float x[WINDOW_SIZE];
@@ -409,6 +521,7 @@ static void frame_analysis(DenoiseState *st, kiss_fft_cpx *X, float *Ex, const f
 #endif
   compute_band_energy(Ex, X);
 }
+#endif
 
 static int compute_frame_features(DenoiseState *st, kiss_fft_cpx *X, kiss_fft_cpx *P,
                                   float *Ex, float *Ep, float *Exp, float *features, const float *in) {
@@ -417,16 +530,26 @@ static int compute_frame_features(DenoiseState *st, kiss_fft_cpx *X, kiss_fft_cp
   float *ceps_0, *ceps_1, *ceps_2;
   float spec_variability = 0;
   float Ly[NB_BANDS];
+#if !RNNOISE_LOW_MEMORY
   float p[WINDOW_SIZE];
+#endif
   float pitch_buf[PITCH_BUF_SIZE>>1];
   int pitch_index;
   float gain;
   float *(pre[1]);
   float tmp[NB_BANDS];
   float follow, logMax;
+#if RNNOISE_LOW_MEMORY
+  /* The caller has put the frame at the end of st->pitch_buf. The frame
+     before it, which frame_analysis() keeps in analysis_mem, is there too. */
+  (void)in;
+  windowed_forward_transform(X, &st->pitch_buf[PITCH_BUF_SIZE-WINDOW_SIZE]);
+  compute_band_energy(Ex, X);
+#else
   frame_analysis(st, X, Ex, in);
   RNN_MOVE(st->pitch_buf, &st->pitch_buf[FRAME_SIZE], PITCH_BUF_SIZE-FRAME_SIZE);
   RNN_COPY(&st->pitch_buf[PITCH_BUF_SIZE-FRAME_SIZE], in, FRAME_SIZE);
+#endif
   pre[0] = &st->pitch_buf[0];
   rnn_pitch_downsample(pre, pitch_buf, PITCH_BUF_SIZE, 1);
   rnn_pitch_search(pitch_buf+(PITCH_MAX_PERIOD>>1), pitch_buf, PITCH_FRAME_SIZE,
@@ -437,10 +560,14 @@ static int compute_frame_features(DenoiseState *st, kiss_fft_cpx *X, kiss_fft_cp
           PITCH_FRAME_SIZE, &pitch_index, st->last_period, st->last_gain);
   st->last_period = pitch_index;
   st->last_gain = gain;
+#if RNNOISE_LOW_MEMORY
+  windowed_forward_transform(P, &st->pitch_buf[PITCH_BUF_SIZE-WINDOW_SIZE-pitch_index]);
+#else
   for (i=0;i<WINDOW_SIZE;i++)
     p[i] = st->pitch_buf[PITCH_BUF_SIZE-WINDOW_SIZE-pitch_index+i];
   apply_window(p);
   forward_transform(P, p);
+#endif
   compute_band_energy(Ep, P);
   compute_band_corr(Exp, X, P);
   for (i=0;i<NB_BANDS;i++) Exp[i] = Exp[i]/rnn_sqrt(RNN_FLT(.001)+Ex[i]*Ep[i]);
@@ -501,6 +628,43 @@ static int compute_frame_features(DenoiseState *st, kiss_fft_cpx *X, kiss_fft_cp
   return TRAINING && E < 0.1;
 }
 
+#if RNNOISE_LOW_MEMORY
+/* The inverse transform, the window and the overlap, with work as the only
+   buffer: FRAME_SIZE elements, which may not be y */
+static void frame_synthesis(DenoiseState *st, float *out, const kiss_fft_cpx *y, kiss_fft_cpx *work) {
+  int k;
+  const int K = FRAME_SIZE;
+  const kiss_fft_state *kfft;
+  const kiss_twiddle_cpx *tw;
+  const opus_int16 *bitrev;
+  check_init();
+  kfft = RNN_KFFT_HALF;
+  tw = kfft->twiddles;
+  bitrev = kfft->bitrev;
+  /* As rnn_ifft_c(): the conjugate of each element goes to its place for
+     the FFT, and the result is the conjugate of what comes out */
+  for (k=0;k<K;k++) {
+    kiss_fft_cpx z = rifft_bin(y[k], y[K-k], tw[k]);
+    work[bitrev[k]].r = z.r;
+    work[bitrev[k]].i = -z.i;
+  }
+  rnn_fft_impl(kfft, work);
+  /* Samples 2k and 2k+1 are the real part of work[k] and its imaginary
+     part negated. The first half of them is the output, with what was
+     kept of the last frame. The second half is kept for the next. */
+  for (k=0;k<K/2;k++) {
+    float x0, x1;
+    x0 = work[k].r*RNN_HALF_WINDOW[2*k];
+    x1 = -work[k].i*RNN_HALF_WINDOW[2*k+1];
+    out[2*k] = x0 + st->synthesis_mem[2*k];
+    out[2*k+1] = x1 + st->synthesis_mem[2*k+1];
+  }
+  for (;k<K;k++) {
+    st->synthesis_mem[2*k-K] = work[k].r*RNN_HALF_WINDOW[WINDOW_SIZE-1-2*k];
+    st->synthesis_mem[2*k+1-K] = -work[k].i*RNN_HALF_WINDOW[WINDOW_SIZE-2-2*k];
+  }
+}
+#else
 static void frame_synthesis(DenoiseState *st, float *out, const kiss_fft_cpx *y) {
   float x[WINDOW_SIZE];
   int i;
@@ -509,6 +673,7 @@ static void frame_synthesis(DenoiseState *st, float *out, const kiss_fft_cpx *y)
   for (i=0;i<FRAME_SIZE;i++) out[i] = x[i] + st->synthesis_mem[i];
   RNN_COPY(st->synthesis_mem, &x[FRAME_SIZE], FRAME_SIZE);
 }
+#endif
 
 static void biquad(float *y, float mem[2], const float *x, const float *b, const float *a, int N) {
   int i;
@@ -531,7 +696,9 @@ static void pitch_filter(kiss_fft_cpx *X, const kiss_fft_cpx *P, const float *Ex
                   const float *Exp, const float *g) {
   int i;
   float r[NB_BANDS];
+#if !RNNOISE_LOW_MEMORY
   float rf[FREQ_SIZE] = {0};
+#endif
   for (i=0;i<NB_BANDS;i++) {
 #if 0
     if (Exp[i]>g[i]) r[i] = 1;
@@ -544,41 +711,65 @@ static void pitch_filter(kiss_fft_cpx *X, const kiss_fft_cpx *P, const float *Ex
 #endif
     r[i] *= rnn_sqrt(Ex[i]/(RNN_FLT(1e-8)+Ep[i]));
   }
+#if RNNOISE_LOW_MEMORY
+  band_gain_add(X, P, r);
+#else
   interp_band_gain(rf, r);
   for (i=0;i<FREQ_SIZE;i++) {
     X[i].r += rf[i]*P[i].r;
     X[i].i += rf[i]*P[i].i;
   }
+#endif
   float newE[NB_BANDS];
   compute_band_energy(newE, X);
   float norm[NB_BANDS];
+#if !RNNOISE_LOW_MEMORY
   float normf[FREQ_SIZE]={0};
+#endif
   for (i=0;i<NB_BANDS;i++) {
     norm[i] = rnn_sqrt(Ex[i]/(RNN_FLT(1e-8)+newE[i]));
   }
+#if RNNOISE_LOW_MEMORY
+  band_gain_scale(X, norm);
+#else
   interp_band_gain(normf, norm);
   for (i=0;i<FREQ_SIZE;i++) {
     X[i].r *= normf[i];
     X[i].i *= normf[i];
   }
+#endif
 }
 
 float rnnoise_process_frame(DenoiseState *st, float *out, const float *in) {
   int i;
   kiss_fft_cpx X[FREQ_SIZE];
+#if RNNOISE_LOW_MEMORY
+  /* The spectrum of the pitch, and then the buffer of frame_synthesis() */
+  kiss_fft_cpx P[FREQ_SIZE];
+#else
   kiss_fft_cpx P[WINDOW_SIZE];
   float x[FRAME_SIZE];
+#endif
   float Ex[NB_BANDS], Ep[NB_BANDS];
   float Exp[NB_BANDS];
   float features[NB_FEATURES];
   float g[NB_BANDS];
+#if !RNNOISE_LOW_MEMORY
   float gf[FREQ_SIZE]={1};
+#endif
   float vad_prob = 0;
   int silence;
   static const float a_hp[2] = {-1.99599, 0.99600};
   static const float b_hp[2] = {-2, 1};
+#if RNNOISE_LOW_MEMORY
+  /* The filtered frame goes straight to the end of the pitch buffer */
+  RNN_MOVE(st->pitch_buf, &st->pitch_buf[FRAME_SIZE], PITCH_BUF_SIZE-FRAME_SIZE);
+  biquad(&st->pitch_buf[PITCH_BUF_SIZE-FRAME_SIZE], st->mem_hp_x, in, b_hp, a_hp, FRAME_SIZE);
+  silence = compute_frame_features(st, X, P, Ex, Ep, Exp, features, NULL);
+#else
   biquad(x, st->mem_hp_x, in, b_hp, a_hp, FRAME_SIZE);
   silence = compute_frame_features(st, X, P, Ex, Ep, Exp, features, x);
+#endif
 
   if (!silence) {
     compute_rnn(&st->rnn, g, &vad_prob, features);
@@ -588,6 +779,9 @@ float rnnoise_process_frame(DenoiseState *st, float *out, const float *in) {
       g[i] = MAX16(g[i], alpha*st->lastg[i]);
       st->lastg[i] = g[i];
     }
+#if RNNOISE_LOW_MEMORY
+    band_gain_scale(X, g);
+#else
     interp_band_gain(gf, g);
 #if 1
     for (i=0;i<FREQ_SIZE;i++) {
@@ -595,9 +789,14 @@ float rnnoise_process_frame(DenoiseState *st, float *out, const float *in) {
       X[i].i *= gf[i];
     }
 #endif
+#endif
   }
 
+#if RNNOISE_LOW_MEMORY
+  frame_synthesis(st, out, X, P);
+#else
   frame_synthesis(st, out, X);
+#endif
   return vad_prob;
 }
 

@@ -106,9 +106,21 @@ else
     echo "none"
 fi
 
+# Less memory for each frame, with the output of the code it replaces
+build low_memory . "" -DRNNOISE_REAL_FFT=1 -DRNNOISE_LOW_MEMORY=1
+check real_fft low_memory exact
+
 # Arithmetic in single precision: close to the base release, not identical
 build single . "" -DRNNOISE_SINGLE_PRECISION=1
 check default single 60 $BEFORE_SILENCE
+
+# All the options together, as an embedded target would use them
+ALL="-DRNNOISE_SINGLE_PRECISION=1 -DRNNOISE_FIXED_STACK=1 -DRNNOISE_REAL_FFT=1"
+build single_real_fft . "" -DRNNOISE_SINGLE_PRECISION=1 -DRNNOISE_REAL_FFT=1
+ALL="$ALL -DRNNOISE_CONST_TABLES=1 -DRNNOISE_STATIC_ALLOC=1 -DRNNOISE_LOW_MEMORY=1"
+build all . "$NEW" $ALL -Wvla -Werror=vla
+check single_real_fft all exact
+check default all 60 $BEFORE_SILENCE
 
 if [ $fail -ne 0 ]; then
     echo "FAILED"

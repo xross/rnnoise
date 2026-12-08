@@ -55,12 +55,18 @@
 #define NB_FEATURES (NB_BANDS+3*NB_DELTA_CEPS+2)
 
 struct DenoiseState {
+#if !RNNOISE_LOW_MEMORY
+  /* The last frame, which is also in pitch_buf */
   float analysis_mem[FRAME_SIZE];
+#endif
   float cepstral_mem[CEPS_MEM][NB_BANDS];
   int memid;
   float synthesis_mem[FRAME_SIZE];
   float pitch_buf[PITCH_BUF_SIZE];
+#if !RNNOISE_LOW_MEMORY
+  /* Not used */
   float pitch_enh_buf[PITCH_BUF_SIZE];
+#endif
   float last_gain;
   int last_period;
   float mem_hp_x[2];

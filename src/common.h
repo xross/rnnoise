@@ -52,6 +52,19 @@
 #error "RNNOISE_STATIC_ALLOC needs RNNOISE_CONST_TABLES"
 #endif
 
+/** Use less memory for each frame: the transforms work in the buffers of
+    their results, the gains of the bands are applied without an array of
+    them, and the state loses a copy of the last frame and a buffer which
+    was not used. About half the stack. Needs RNNOISE_REAL_FFT, and gives
+    its output. */
+#ifndef RNNOISE_LOW_MEMORY
+#define RNNOISE_LOW_MEMORY 0
+#endif
+
+#if RNNOISE_LOW_MEMORY && !RNNOISE_REAL_FFT
+#error "RNNOISE_LOW_MEMORY needs RNNOISE_REAL_FFT"
+#endif
+
 #if RNNOISE_SINGLE_PRECISION
 /* A floating constant of type float, where one of type double would make
    the expression around it double */
