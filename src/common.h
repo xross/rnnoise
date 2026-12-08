@@ -33,6 +33,13 @@
 #define RNNOISE_REAL_FFT 0
 #endif
 
+/** Take the window, the DCT, the FFT and the positions of the bins within
+    the bands from the constant tables of rnnoise_tables.c. Without it they
+    are computed, in double precision, at the first call. */
+#ifndef RNNOISE_CONST_TABLES
+#define RNNOISE_CONST_TABLES 0
+#endif
+
 #if RNNOISE_SINGLE_PRECISION
 /* A floating constant of type float, where one of type double would make
    the expression around it double */

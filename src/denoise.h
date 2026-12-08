@@ -68,4 +68,16 @@ struct DenoiseState {
   RNNState rnn;
 };
 
+#if RNNOISE_CONST_TABLES
+/* The tables of rnnoise_tables.c, written by dump_rnnoise_tables.c */
+#if RNNOISE_REAL_FFT
+extern const kiss_fft_state rnn_kfft_half;
+#else
+extern const kiss_fft_state rnn_kfft;
+#endif
+extern const float rnn_half_window[];
+extern const float rnn_dct_table[];
+extern const float rnn_band_frac[];
+#endif
+
 #endif

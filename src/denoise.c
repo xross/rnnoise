@@ -57,6 +57,19 @@ static const opus_int16 eband5ms[] = {
 };
 
 
+#if RNNOISE_CONST_TABLES
+
+/* The tables are those of rnnoise_tables.c and there is nothing to set up */
+#define RNN_KFFT (&rnn_kfft)
+#define RNN_KFFT_HALF (&rnn_kfft_half)
+#define RNN_HALF_WINDOW rnn_half_window
+#define RNN_DCT_TABLE rnn_dct_table
+/* The position of bin j of band i within the band */
+#define BAND_FRAC(i, j, band_size) rnn_band_frac[(eband5ms[i]<<FRAME_SIZE_SHIFT) + (j)]
+#define check_init()
+
+#else
+
 typedef struct {
   int init;
   kiss_fft_state *kfft;
@@ -66,6 +79,14 @@ typedef struct {
   float half_window[FRAME_SIZE];
   float dct_table[NB_BANDS*NB_BANDS];
 } CommonState;
+
+#define RNN_KFFT common.kfft
+#define RNN_KFFT_HALF common.kfft_half
+#define RNN_HALF_WINDOW common.half_window
+#define RNN_DCT_TABLE common.dct_table
+#define BAND_FRAC(i, j, band_size) ((float)(j)/(band_size))
+
+#endif /* RNNOISE_CONST_TABLES */
 
 static void compute_band_energy(float *bandE, const kiss_fft_cpx *X) {
   int i;
@@ -77,7 +98,7 @@ static void compute_band_energy(float *bandE, const kiss_fft_cpx *X) {
     band_size = (eband5ms[i+1]-eband5ms[i])<<FRAME_SIZE_SHIFT;
     for (j=0;j<band_size;j++) {
       float tmp;
-      float frac = (float)j/band_size;
+      float frac = BAND_FRAC(i, j, band_size);
       tmp = SQUARE(X[(eband5ms[i]<<FRAME_SIZE_SHIFT) + j].r);
       tmp += SQUARE(X[(eband5ms[i]<<FRAME_SIZE_SHIFT) + j].i);
       sum[i] += (1-frac)*tmp;
@@ -102,7 +123,7 @@ static void compute_band_corr(float *bandE, const kiss_fft_cpx *X, const kiss_ff
     band_size = (eband5ms[i+1]-eband5ms[i])<<FRAME_SIZE_SHIFT;
     for (j=0;j<band_size;j++) {
       float tmp;
-      float frac = (float)j/band_size;
+      float frac = BAND_FRAC(i, j, band_size);
       tmp = X[(eband5ms[i]<<FRAME_SIZE_SHIFT) + j].r * P[(eband5ms[i]<<FRAME_SIZE_SHIFT) + j].r;
       tmp += X[(eband5ms[i]<<FRAME_SIZE_SHIFT) + j].i * P[(eband5ms[i]<<FRAME_SIZE_SHIFT) + j].i;
       sum[i] += (1-frac)*tmp;
@@ -126,12 +147,14 @@ static void interp_band_gain(float *g, const float *bandE) {
     int band_size;
     band_size = (eband5ms[i+1]-eband5ms[i])<<FRAME_SIZE_SHIFT;
     for (j=0;j<band_size;j++) {
-      float frac = (float)j/band_size;
+      float frac = BAND_FRAC(i, j, band_size);
       g[(eband5ms[i]<<FRAME_SIZE_SHIFT) + j] = (1-frac)*bandE[i] + frac*bandE[i+1];
     }
   }
 }
 
+
+#if !RNNOISE_CONST_TABLES
 
 CommonState common;
 
@@ -155,6 +178,8 @@ static void check_init() {
   common.init = 1;
 }
 
+#endif /* !RNNOISE_CONST_TABLES */
+
 static void dct(float *out, const float *in) {
   int i;
   check_init();
@@ -162,7 +187,7 @@ static void dct(float *out, const float *in) {
     int j;
     float sum = 0;
     for (j=0;j<NB_BANDS;j++) {
-      sum += in[j] * common.dct_table[j*NB_BANDS + i];
+      sum += in[j] * RNN_DCT_TABLE[j*NB_BANDS + i];
     }
     out[i] = sum*rnn_sqrt(RNN_FLT(2.)/22);
   }
@@ -176,7 +201,7 @@ static void idct(float *out, const float *in) {
     int j;
     float sum = 0;
     for (j=0;j<NB_BANDS;j++) {
-      sum += in[j] * common.dct_table[i*NB_BANDS + j];
+      sum += in[j] * RNN_DCT_TABLE[i*NB_BANDS + j];
     }
     out[i] = sum*sqrt(2./22);
   }
@@ -238,12 +263,12 @@ static void forward_transform(kiss_fft_cpx *out, const float *in) {
   kiss_fft_cpx z[FRAME_SIZE];
   kiss_fft_cpx Z[FRAME_SIZE];
   check_init();
-  tw = common.kfft_half->twiddles;
+  tw = RNN_KFFT_HALF->twiddles;
   for (k=0;k<K;k++) {
     z[k].r = in[2*k];
     z[k].i = in[2*k+1];
   }
-  rnn_fft(common.kfft_half, z, Z, 0);
+  rnn_fft(RNN_KFFT_HALF, z, Z, 0);
   out[0].r = .5f*(Z[0].r + Z[0].i);
   out[0].i = 0;
   out[K].r = .5f*(Z[0].r - Z[0].i);
@@ -260,11 +285,11 @@ static void inverse_transform(float *out, const kiss_fft_cpx *in) {
   kiss_fft_cpx Z[FRAME_SIZE];
   kiss_fft_cpx z[FRAME_SIZE];
   check_init();
-  tw = common.kfft_half->twiddles;
+  tw = RNN_KFFT_HALF->twiddles;
   for (k=0;k<K;k++) {
     Z[k] = rifft_bin(in[k], in[K-k], tw[k]);
   }
-  rnn_ifft(common.kfft_half, Z, z, 0);
+  rnn_ifft(RNN_KFFT_HALF, Z, z, 0);
   for (k=0;k<K;k++) {
     out[2*k] = z[k].r;
     out[2*k+1] = z[k].i;
@@ -282,7 +307,7 @@ static void forward_transform(kiss_fft_cpx *out, const float *in) {
     x[i].r = in[i];
     x[i].i = 0;
   }
-  rnn_fft(common.kfft, x, y, 0);
+  rnn_fft(RNN_KFFT, x, y, 0);
   for (i=0;i<FREQ_SIZE;i++) {
     out[i] = y[i];
   }
@@ -300,7 +325,7 @@ static void inverse_transform(float *out, const kiss_fft_cpx *in) {
     x[i].r = x[WINDOW_SIZE - i].r;
     x[i].i = -x[WINDOW_SIZE - i].i;
   }
-  rnn_fft(common.kfft, x, y, 0);
+  rnn_fft(RNN_KFFT, x, y, 0);
   /* output in reverse order for IFFT. */
   out[0] = WINDOW_SIZE*y[0].r;
   for (i=1;i<WINDOW_SIZE;i++) {
@@ -314,8 +339,8 @@ static void apply_window(float *x) {
   int i;
   check_init();
   for (i=0;i<FRAME_SIZE;i++) {
-    x[i] *= common.half_window[i];
-    x[WINDOW_SIZE - 1 - i] *= common.half_window[i];
+    x[i] *= RNN_HALF_WINDOW[i];
+    x[WINDOW_SIZE - 1 - i] *= RNN_HALF_WINDOW[i];
   }
 }
 

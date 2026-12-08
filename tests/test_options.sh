@@ -22,6 +22,8 @@ CC=${CC:-cc}
 CFLAGS=${CFLAGS:--O2 -ffp-contract=off}
 B=tests/build
 SRCS="denoise.c rnn.c rnn_data.c pitch.c kiss_fft.c celt_lpc.c"
+# Sources which this fork adds
+NEW="rnnoise_tables.c"
 BASE=v0.1.1
 
 rm -rf $B
@@ -69,6 +71,24 @@ check default fixed_stack exact
 # Transforms with an FFT of half the size: the same but for rounding
 build real_fft . "" -DRNNOISE_REAL_FFT=1
 check default real_fft 100
+
+# Constant tables in place of those computed at the first call. They are
+# identical where the maths library of the host which wrote them rounds as
+# this one does.
+build const_tables . "$NEW" -DRNNOISE_CONST_TABLES=1
+check default const_tables 120
+build real_fft_const_tables . "$NEW" -DRNNOISE_REAL_FFT=1 -DRNNOISE_CONST_TABLES=1
+check real_fft real_fft_const_tables 120
+
+# The tables in the repository are those which dump_rnnoise_tables.c writes
+$CC $CFLAGS -Iinclude -Isrc src/dump_rnnoise_tables.c src/kiss_fft.c -lm -o $B/bin/dump_rnnoise_tables
+(cd $B && bin/dump_rnnoise_tables)
+printf "%-34s vs %-22s " "rnnoise_tables.c" "dump_rnnoise_tables"
+if cmp -s $B/rnnoise_tables.c src/rnnoise_tables.c; then
+    echo "identical"
+else
+    echo "differs (the maths library of this host rounds differently)"
+fi
 
 # Arithmetic in single precision: close to the base release, not identical
 build single . "" -DRNNOISE_SINGLE_PRECISION=1
