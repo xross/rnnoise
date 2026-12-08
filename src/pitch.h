@@ -46,6 +46,21 @@
 #define RNN_PITCH_MAX_PERIOD 768    /* maxperiod of rnn_remove_doubling() */
 #endif
 
+/* A port can replace the correlations of the pitch search with its own, as
+   ports of Opus do. Define OVERRIDE_PITCH_XCORR and supply
+   rnn_pitch_xcorr(), or define OVERRIDE_CELT_INNER_PROD or
+   OVERRIDE_DUAL_INNER_PROD with a macro of the name of the function, in
+   config.h.
+
+   rnn_pitch_search() and rnn_remove_doubling() are given the buffer which
+   rnn_pitch_downsample() writes, and all but the first, coarse correlation
+   is between two parts of it. A port which needs the buffer in a form of
+   its own can define RNN_PITCH_PREPARE(buf, len), which denoise.c calls
+   once for each frame, when the buffer has been written. */
+#ifndef RNN_PITCH_PREPARE
+#define RNN_PITCH_PREPARE(buf, len)
+#endif
+
 void rnn_pitch_downsample(celt_sig *x[], opus_val16 *x_lp,
       int len, int C);
 
@@ -124,6 +139,7 @@ static OPUS_INLINE void xcorr_kernel(const opus_val16 * x, const opus_val16 * y,
    }
 }
 
+#ifndef OVERRIDE_DUAL_INNER_PROD
 static OPUS_INLINE void dual_inner_prod(const opus_val16 *x, const opus_val16 *y01, const opus_val16 *y02,
       int N, opus_val32 *xy1, opus_val32 *xy2)
 {
@@ -138,9 +154,11 @@ static OPUS_INLINE void dual_inner_prod(const opus_val16 *x, const opus_val16 *y
    *xy1 = xy01;
    *xy2 = xy02;
 }
+#endif
 
 /*We make sure a C version is always available for cases where the overhead of
   vectorization and passing around an arch flag aren't worth it.*/
+#ifndef OVERRIDE_CELT_INNER_PROD
 static OPUS_INLINE opus_val32 celt_inner_prod(const opus_val16 *x,
       const opus_val16 *y, int N)
 {
@@ -150,6 +168,7 @@ static OPUS_INLINE opus_val32 celt_inner_prod(const opus_val16 *x,
       xy = MAC16_16(xy, x[i], y[i]);
    return xy;
 }
+#endif
 
 void rnn_pitch_xcorr(const opus_val16 *_x, const opus_val16 *_y,
       opus_val32 *xcorr, int len, int max_pitch);

@@ -110,6 +110,10 @@ fi
 build low_memory . "" -DRNNOISE_REAL_FFT=1 -DRNNOISE_LOW_MEMORY=1
 check real_fft low_memory exact
 
+# The correlations of the pitch search replaced, as a port would
+build override . "" -DHAVE_CONFIG_H -Itests/override tests/override/override.c
+check default override exact
+
 # Arithmetic in single precision: close to the base release, not identical
 build single . "" -DRNNOISE_SINGLE_PRECISION=1
 check default single 60 $BEFORE_SILENCE

@@ -552,6 +552,7 @@ static int compute_frame_features(DenoiseState *st, kiss_fft_cpx *X, kiss_fft_cp
 #endif
   pre[0] = &st->pitch_buf[0];
   rnn_pitch_downsample(pre, pitch_buf, PITCH_BUF_SIZE, 1);
+  RNN_PITCH_PREPARE(pitch_buf, PITCH_BUF_SIZE>>1);
   rnn_pitch_search(pitch_buf+(PITCH_MAX_PERIOD>>1), pitch_buf, PITCH_FRAME_SIZE,
                PITCH_MAX_PERIOD-3*PITCH_MIN_PERIOD, &pitch_index);
   pitch_index = PITCH_MAX_PERIOD-pitch_index;

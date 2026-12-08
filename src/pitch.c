@@ -212,6 +212,7 @@ void rnn_pitch_downsample(celt_sig *x[], opus_val16 *x_lp,
    celt_fir5(x_lp, lpc2, x_lp, len>>1, mem);
 }
 
+#ifndef OVERRIDE_PITCH_XCORR
 void rnn_pitch_xcorr(const opus_val16 *_x, const opus_val16 *_y,
       opus_val32 *xcorr, int len, int max_pitch)
 {
@@ -276,6 +277,7 @@ void rnn_pitch_xcorr(const opus_val16 *_x, const opus_val16 *_y,
 #endif
 #endif
 }
+#endif /* OVERRIDE_PITCH_XCORR */
 
 void rnn_pitch_search(const opus_val16 *x_lp, opus_val16 *y,
                   int len, int max_pitch, int *pitch)
