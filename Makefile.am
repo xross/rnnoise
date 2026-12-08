@@ -15,6 +15,7 @@ noinst_HEADERS = src/arch.h  \
 		 src/kiss_fft.h  \
 		 src/opus_types.h  \
 		 src/pitch.h  \
+		 src/rnn_act.h  \
 		 src/rnn_data.h  \
 		 src/rnn.h  \
 		 src/tansig_table.h

@@ -33,48 +33,10 @@
 #include "opus_types.h"
 #include "common.h"
 #include "arch.h"
-#include "tansig_table.h"
+#include "rnn_act.h"
 #include "rnn.h"
 #include "rnn_data.h"
 #include <stdio.h>
-
-static OPUS_INLINE float tansig_approx(float x)
-{
-    int i;
-    float y, dy;
-    float sign=1;
-    /* Tests are reversed to catch NaNs */
-    if (!(x<8))
-        return 1;
-    if (!(x>-8))
-        return -1;
-#ifndef FIXED_POINT
-    /* Another check in case of -ffast-math */
-    if (celt_isnan(x))
-       return 0;
-#endif
-    if (x<0)
-    {
-       x=-x;
-       sign=-1;
-    }
-    i = (int)rnn_floor(.5f+25*x);
-    x -= .04f*i;
-    y = tansig_table[i];
-    dy = 1-y*y;
-    y = y + x*dy*(1 - y*x);
-    return sign*y;
-}
-
-static OPUS_INLINE float sigmoid_approx(float x)
-{
-   return RNN_FLT(.5) + RNN_FLT(.5)*tansig_approx(RNN_FLT(.5)*x);
-}
-
-static OPUS_INLINE float relu(float x)
-{
-   return x < 0 ? 0 : x;
-}
 
 static void compute_dense(const DenseLayer *layer, float *output, const float *input)
 {
