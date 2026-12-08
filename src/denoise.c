@@ -60,6 +60,9 @@ static const opus_int16 eband5ms[] = {
 typedef struct {
   int init;
   kiss_fft_state *kfft;
+#if RNNOISE_REAL_FFT
+  kiss_fft_state *kfft_half;
+#endif
   float half_window[FRAME_SIZE];
   float dct_table[NB_BANDS*NB_BANDS];
 } CommonState;
@@ -136,6 +139,10 @@ static void check_init() {
   int i;
   if (common.init) return;
   common.kfft = rnn_fft_alloc_twiddles(2*FRAME_SIZE, NULL, NULL, NULL, 0);
+#if RNNOISE_REAL_FFT
+  /* An FFT of half the size, which shares the twiddles */
+  common.kfft_half = rnn_fft_alloc_twiddles(FRAME_SIZE, NULL, NULL, common.kfft, 0);
+#endif
   for (i=0;i<FRAME_SIZE;i++)
     common.half_window[i] = sin(.5*M_PI*sin(.5*M_PI*(i+.5)/FRAME_SIZE) * sin(.5*M_PI*(i+.5)/FRAME_SIZE));
   for (i=0;i<NB_BANDS;i++) {
@@ -176,6 +183,96 @@ static void idct(float *out, const float *in) {
 }
 #endif
 
+#if RNNOISE_REAL_FFT
+
+/* The signals transformed are real, of N = WINDOW_SIZE samples, and only
+   the first N/2+1 bins of a spectrum are used. Each transform is done with
+   a complex FFT of K = N/2 points on z[k] = x[2k] + j x[2k+1], whose
+   spectrum is Z. With W = exp(-2 pi j/N), E the spectrum of the even
+   samples and O that of the odd ones:
+
+     E[k] = (Z[k] + conj(Z[K-k]))/2      O[k] = -j (Z[k] - conj(Z[K-k]))/2
+     X[k] = E[k] + W^k O[k]
+
+   The inverse takes the same steps in reverse, with X[k+K] = conj(X[K-k]):
+
+     E[k] = X[k] + conj(X[K-k])          O[k] = (X[k] - conj(X[K-k])) conj(W^k)
+     Z[k] = E[k] + j O[k]
+
+   W^k for k < K are the first K twiddles of an FFT of N points, which the
+   FFT of K points shares. */
+
+/* Bin k of the spectrum, scaled as by rnn_fft(), from a = Z[k] and
+   b = Z[K-k] */
+static RNN_INLINE kiss_fft_cpx rfft_bin(kiss_fft_cpx a, kiss_fft_cpx b, kiss_twiddle_cpx w) {
+  kiss_fft_cpx x;
+  float er, ei, orr, oi;
+  er = .5f*(a.r + b.r);
+  ei = .5f*(a.i - b.i);
+  orr = .5f*(a.i + b.i);
+  oi = -.5f*(a.r - b.r);
+  x.r = .5f*(er + orr*w.r - oi*w.i);
+  x.i = .5f*(ei + orr*w.i + oi*w.r);
+  return x;
+}
+
+/* Z[k] for the inverse, from a = X[k] and b = X[K-k] */
+static RNN_INLINE kiss_fft_cpx rifft_bin(kiss_fft_cpx a, kiss_fft_cpx b, kiss_twiddle_cpx w) {
+  kiss_fft_cpx z;
+  float er, ei, dr, di, orr, oi;
+  er = a.r + b.r;
+  ei = a.i - b.i;
+  dr = a.r - b.r;
+  di = a.i + b.i;
+  orr = dr*w.r + di*w.i;
+  oi = di*w.r - dr*w.i;
+  z.r = er - oi;
+  z.i = ei + orr;
+  return z;
+}
+
+static void forward_transform(kiss_fft_cpx *out, const float *in) {
+  int k;
+  const int K = FRAME_SIZE;
+  const kiss_twiddle_cpx *tw;
+  kiss_fft_cpx z[FRAME_SIZE];
+  kiss_fft_cpx Z[FRAME_SIZE];
+  check_init();
+  tw = common.kfft_half->twiddles;
+  for (k=0;k<K;k++) {
+    z[k].r = in[2*k];
+    z[k].i = in[2*k+1];
+  }
+  rnn_fft(common.kfft_half, z, Z, 0);
+  out[0].r = .5f*(Z[0].r + Z[0].i);
+  out[0].i = 0;
+  out[K].r = .5f*(Z[0].r - Z[0].i);
+  out[K].i = 0;
+  for (k=1;k<K;k++) {
+    out[k] = rfft_bin(Z[k], Z[K-k], tw[k]);
+  }
+}
+
+static void inverse_transform(float *out, const kiss_fft_cpx *in) {
+  int k;
+  const int K = FRAME_SIZE;
+  const kiss_twiddle_cpx *tw;
+  kiss_fft_cpx Z[FRAME_SIZE];
+  kiss_fft_cpx z[FRAME_SIZE];
+  check_init();
+  tw = common.kfft_half->twiddles;
+  for (k=0;k<K;k++) {
+    Z[k] = rifft_bin(in[k], in[K-k], tw[k]);
+  }
+  rnn_ifft(common.kfft_half, Z, z, 0);
+  for (k=0;k<K;k++) {
+    out[2*k] = z[k].r;
+    out[2*k+1] = z[k].i;
+  }
+}
+
+#else
+
 static void forward_transform(kiss_fft_cpx *out, const float *in) {
   int i;
   kiss_fft_cpx x[WINDOW_SIZE];
@@ -210,6 +307,8 @@ static void inverse_transform(float *out, const kiss_fft_cpx *in) {
     out[i] = WINDOW_SIZE*y[WINDOW_SIZE - i].r;
   }
 }
+
+#endif /* RNNOISE_REAL_FFT */
 
 static void apply_window(float *x) {
   int i;

@@ -26,6 +26,13 @@
 #define RNNOISE_FIXED_STACK 0
 #endif
 
+/** Do each transform of a real signal with a complex FFT of half the
+    size. About half the work, for an output which differs from that of
+    RNNoise 0.1.1 only by rounding. */
+#ifndef RNNOISE_REAL_FFT
+#define RNNOISE_REAL_FFT 0
+#endif
+
 #if RNNOISE_SINGLE_PRECISION
 /* A floating constant of type float, where one of type double would make
    the expression around it double */

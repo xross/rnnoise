@@ -66,6 +66,10 @@ check ref default exact
 build fixed_stack . "" -DRNNOISE_FIXED_STACK=1 -Wvla -Werror=vla
 check default fixed_stack exact
 
+# Transforms with an FFT of half the size: the same but for rounding
+build real_fft . "" -DRNNOISE_REAL_FFT=1
+check default real_fft 100
+
 # Arithmetic in single precision: close to the base release, not identical
 build single . "" -DRNNOISE_SINGLE_PRECISION=1
 check default single 60 $BEFORE_SILENCE
