@@ -10,6 +10,7 @@ lib_LTLIBRARIES = librnnoise.la
 noinst_HEADERS = src/arch.h  \
 		 src/celt_lpc.h  \
 		 src/common.h  \
+		 src/denoise.h  \
 		 src/_kiss_fft_guts.h  \
 		 src/kiss_fft.h  \
 		 src/opus_types.h  \
