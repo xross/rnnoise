@@ -40,6 +40,13 @@ build() {
     $B/bin/$name $B/$name.f32
 }
 
+# The test signal has digital silence after 200 frames. RNNoise stops the
+# network while its input is silent, and a change to the arithmetic can
+# stop it a frame sooner or later. The two then differ for a second or so
+# after the silence, with neither wrong. A comparison of arithmetic is of
+# the frames before it.
+BEFORE_SILENCE=96000
+
 # check <reference> <name> <exact|min dB> [<samples>]
 check() {
     printf "%-34s vs %-22s " "$2" "$1"
@@ -54,6 +61,10 @@ build ref $B/ref ""
 # With no options the code is that of the base release
 build default . ""
 check ref default exact
+
+# Arithmetic in single precision: close to the base release, not identical
+build single . "" -DRNNOISE_SINGLE_PRECISION=1
+check default single 60 $BEFORE_SILENCE
 
 if [ $fail -ne 0 ]; then
     echo "FAILED"

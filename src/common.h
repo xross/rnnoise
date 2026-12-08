@@ -10,6 +10,31 @@
 #define OPUS_INLINE inline
 
 
+/* Build options of this fork (see README). Each is 0 by default, which
+   builds the code of RNNoise 0.1.1. Define them as 1 in config.h or on the
+   command line. */
+
+/** Keep the arithmetic of each frame in single precision. The output
+    differs slightly from that of RNNoise 0.1.1. */
+#ifndef RNNOISE_SINGLE_PRECISION
+#define RNNOISE_SINGLE_PRECISION 0
+#endif
+
+#if RNNOISE_SINGLE_PRECISION
+/* A floating constant of type float, where one of type double would make
+   the expression around it double */
+#define RNN_FLT(x) x##f
+#define rnn_sqrt(x) sqrtf(x)
+#define rnn_log10(x) log10f(x)
+#define rnn_floor(x) floorf(x)
+#else
+#define RNN_FLT(x) x
+#define rnn_sqrt(x) sqrt(x)
+#define rnn_log10(x) log10(x)
+#define rnn_floor(x) floor(x)
+#endif
+
+
 /** RNNoise wrapper for malloc(). To do your own dynamic allocation, all you need t
 o do is replace this function and rnnoise_free */
 #ifndef OVERRIDE_RNNOISE_ALLOC

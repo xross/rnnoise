@@ -190,7 +190,7 @@ static void dct(float *out, const float *in) {
     for (j=0;j<NB_BANDS;j++) {
       sum += in[j] * common.dct_table[j*NB_BANDS + i];
     }
-    out[i] = sum*sqrt(2./22);
+    out[i] = sum*rnn_sqrt(RNN_FLT(2.)/22);
   }
 }
 
@@ -340,22 +340,22 @@ static int compute_frame_features(DenoiseState *st, kiss_fft_cpx *X, kiss_fft_cp
   forward_transform(P, p);
   compute_band_energy(Ep, P);
   compute_band_corr(Exp, X, P);
-  for (i=0;i<NB_BANDS;i++) Exp[i] = Exp[i]/sqrt(.001+Ex[i]*Ep[i]);
+  for (i=0;i<NB_BANDS;i++) Exp[i] = Exp[i]/rnn_sqrt(RNN_FLT(.001)+Ex[i]*Ep[i]);
   dct(tmp, Exp);
   for (i=0;i<NB_DELTA_CEPS;i++) features[NB_BANDS+2*NB_DELTA_CEPS+i] = tmp[i];
-  features[NB_BANDS+2*NB_DELTA_CEPS] -= 1.3;
-  features[NB_BANDS+2*NB_DELTA_CEPS+1] -= 0.9;
-  features[NB_BANDS+3*NB_DELTA_CEPS] = .01*(pitch_index-300);
+  features[NB_BANDS+2*NB_DELTA_CEPS] -= RNN_FLT(1.3);
+  features[NB_BANDS+2*NB_DELTA_CEPS+1] -= RNN_FLT(0.9);
+  features[NB_BANDS+3*NB_DELTA_CEPS] = RNN_FLT(.01)*(pitch_index-300);
   logMax = -2;
   follow = -2;
   for (i=0;i<NB_BANDS;i++) {
-    Ly[i] = log10(1e-2+Ex[i]);
-    Ly[i] = MAX16(logMax-7, MAX16(follow-1.5, Ly[i]));
+    Ly[i] = rnn_log10(RNN_FLT(1e-2)+Ex[i]);
+    Ly[i] = MAX16(logMax-7, MAX16(follow-RNN_FLT(1.5), Ly[i]));
     logMax = MAX16(logMax, Ly[i]);
-    follow = MAX16(follow-1.5, Ly[i]);
+    follow = MAX16(follow-RNN_FLT(1.5), Ly[i]);
     E += Ex[i];
   }
-  if (!TRAINING && E < 0.04) {
+  if (!TRAINING && E < RNN_FLT(0.04)) {
     /* If there's no audio, avoid messing up the state. */
     RNN_CLEAR(features, NB_FEATURES);
     return 1;
@@ -394,7 +394,7 @@ static int compute_frame_features(DenoiseState *st, kiss_fft_cpx *X, kiss_fft_cp
     }
     spec_variability += mindist;
   }
-  features[NB_BANDS+3*NB_DELTA_CEPS+1] = spec_variability/CEPS_MEM-2.1;
+  features[NB_BANDS+3*NB_DELTA_CEPS+1] = spec_variability/CEPS_MEM-RNN_FLT(2.1);
   return TRAINING && E < 0.1;
 }
 
@@ -413,8 +413,13 @@ static void biquad(float *y, float mem[2], const float *x, const float *b, const
     float xi, yi;
     xi = x[i];
     yi = x[i] + mem[0];
+#if RNNOISE_SINGLE_PRECISION
+    mem[0] = mem[1] + (b[0]*xi - a[0]*yi);
+    mem[1] = (b[1]*xi - a[1]*yi);
+#else
     mem[0] = mem[1] + (b[0]*(double)xi - a[0]*(double)yi);
     mem[1] = (b[1]*(double)xi - a[1]*(double)yi);
+#endif
     y[i] = yi;
   }
 }
@@ -431,10 +436,10 @@ static void pitch_filter(kiss_fft_cpx *X, const kiss_fft_cpx *P, const float *Ex
     r[i] = MIN16(1, MAX16(0, r[i]));
 #else
     if (Exp[i]>g[i]) r[i] = 1;
-    else r[i] = SQUARE(Exp[i])*(1-SQUARE(g[i]))/(.001 + SQUARE(g[i])*(1-SQUARE(Exp[i])));
-    r[i] = sqrt(MIN16(1, MAX16(0, r[i])));
+    else r[i] = SQUARE(Exp[i])*(1-SQUARE(g[i]))/(RNN_FLT(.001) + SQUARE(g[i])*(1-SQUARE(Exp[i])));
+    r[i] = rnn_sqrt(MIN16(1, MAX16(0, r[i])));
 #endif
-    r[i] *= sqrt(Ex[i]/(1e-8+Ep[i]));
+    r[i] *= rnn_sqrt(Ex[i]/(RNN_FLT(1e-8)+Ep[i]));
   }
   interp_band_gain(rf, r);
   for (i=0;i<FREQ_SIZE;i++) {
@@ -446,7 +451,7 @@ static void pitch_filter(kiss_fft_cpx *X, const kiss_fft_cpx *P, const float *Ex
   float norm[NB_BANDS];
   float normf[FREQ_SIZE]={0};
   for (i=0;i<NB_BANDS;i++) {
-    norm[i] = sqrt(Ex[i]/(1e-8+newE[i]));
+    norm[i] = rnn_sqrt(Ex[i]/(RNN_FLT(1e-8)+newE[i]));
   }
   interp_band_gain(normf, norm);
   for (i=0;i<FREQ_SIZE;i++) {
