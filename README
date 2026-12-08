@@ -1,3 +1,85 @@
+RNNoise 0.1.1, with build options for small targets
+===================================================
+
+This is a fork of RNNoise 0.1.1 by Jean-Marc Valin. It adds build
+options with which RNNoise suits a microcontroller: no dynamic memory,
+a stack which can be bounded, no double precision arithmetic for each
+frame, and less work and memory for each frame. It does not change the
+model or the algorithm.
+
+  Upstream:       https://gitlab.xiph.org/xiph/rnnoise
+  Upstream base:  the tag v0.1.1
+  Changes:        the branch xmos-v0.1
+
+A revision of the fork which is in use has a tag which is not moved:
+v0.1.1+xmos.1, then v0.1.1+xmos.2 and so on. They are revisions of the
+source, not releases.
+
+Build options
+-------------
+
+Each option is off by default, and with none of them the code built is
+that of RNNoise 0.1.1. Define an option as 1 in config.h, which each
+source includes where HAVE_CONFIG_H is defined, or on the command line.
+src/common.h describes each.
+
+  RNNOISE_SINGLE_PRECISION  The arithmetic of each frame in float, where
+                            constants of type double and a double input
+                            filter made much of it double. The output is
+                            close to that of RNNoise 0.1.1, not identical.
+
+  RNNOISE_FIXED_STACK       Buffers of a fixed size in place of variable
+                            length arrays, and no recursion. The output
+                            is identical.
+
+  RNNOISE_REAL_FFT          Each transform with an FFT of 480 points in
+                            place of one of 960, for about half the work.
+                            The output differs by rounding only.
+
+  RNNOISE_CONST_TABLES      The window, the DCT, the FFT set up and the
+                            positions of the bins within the bands from
+                            the constant tables of src/rnnoise_tables.c,
+                            which src/dump_rnnoise_tables.c writes. Add
+                            rnnoise_tables.c to the build. The output is
+                            identical.
+
+  RNNOISE_STATIC_ALLOC      No dynamic memory. The caller allocates the
+                            DenoiseState of src/denoise.h and calls
+                            rnnoise_init(): rnnoise_create() and
+                            rnnoise_destroy() are not built. Needs
+                            RNNOISE_CONST_TABLES. Leave rnn_reader.c out
+                            of the build. The output is identical.
+
+  RNNOISE_LOW_MEMORY        The transforms work in the buffers of their
+                            results and the gains are applied without
+                            arrays of them, for about half the stack, and
+                            the state is 8.8 kB smaller. Needs
+                            RNNOISE_REAL_FFT, and gives its output.
+
+A port can also replace the correlations of the pitch search with its
+own, as ports of Opus do: see OVERRIDE_PITCH_XCORR,
+OVERRIDE_CELT_INNER_PROD, OVERRIDE_DUAL_INNER_PROD and
+RNN_PITCH_PREPARE in src/pitch.h. The network is in src/rnn.c and
+src/rnn_data.c alone, which a port can leave out of the build to supply
+compute_rnn() and rnnoise_model_orig itself. The activation functions
+of the network are in src/rnn_act.h for it.
+
+The sources have no dependency on those of a port, and build on a host
+with any set of the options.
+
+Test
+----
+
+  sh tests/test_options.sh
+
+builds RNNoise with each option on the host, runs a fixed signal through
+it, and compares the output with that of the sources of the tag v0.1.1.
+An option which is said above to give identical output must do so.
+
+The original README follows.
+
+----------------------------------------------------------------------
+
 RNNoise is a noise suppression library based on a recurrent neural network.
 A description of the algorithm is provided in the following paper:
 
